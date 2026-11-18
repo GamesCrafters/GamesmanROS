@@ -169,7 +169,15 @@ class GameManager(LifecycleNode):
             else:
                 move_str = _pick_best_move(moves)
                 new_pos  = _pick_best_position(moves)
-                self._send_robot_move(move_str, current_pos, new_pos)
+                if not self._send_robot_move(move_str, current_pos, new_pos):
+                    # robot_control already retried (returning home each time).
+                    # The physical board no longer matches new_pos, so do not
+                    # advance: stop here with current_pos still the truth.
+                    self.get_logger().error(
+                        f'Move {move_str} failed after retries; stopping game '
+                        f'at position {current_pos}. Fix the board by hand.')
+                    self._running = False
+                    break
 
             player = 'A' if a_turn else 'B'
             self.get_logger().info(f'Player {player}: {move_str}')
@@ -182,10 +190,11 @@ class GameManager(LifecycleNode):
 
         self.get_logger().info('Game over')
 
-    def _send_robot_move(self, move_str: str, current_pos: str, new_pos: str):
+    def _send_robot_move(self, move_str: str, current_pos: str, new_pos: str) -> bool:
+        """Run one robot move. True only if the arm physically completed it."""
         if not self._execute_client.wait_for_server(timeout_sec=5.0):
             self.get_logger().error('execute_move action server not available')
-            return
+            return False
 
         goal = ExecuteMove.Goal()
         goal.game_id          = self._game_id
@@ -213,8 +222,10 @@ class GameManager(LifecycleNode):
         future.add_done_callback(done)
         event.wait()
 
-        if not result_holder.get('ok', False):
+        ok = result_holder.get('ok', False)
+        if not ok:
             self.get_logger().warn(f'Move {move_str} reported failure')
+        return ok
 
     def _publish_state(self, position: str, moves: list, robot_turn: bool):
         if self._game_pub is None:

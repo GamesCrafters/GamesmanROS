@@ -43,6 +43,15 @@ class CoordConverter:
         self.pickup_z = PICKUP_Z_MM / 1000.0
         self.lift_z   = LIFT_Z_MM   / 1000.0
 
+    def home(self) -> tuple:
+        """Recovery pose: board centre at travel height.
+
+        The centre of the board is the point most likely to be reachable
+        whatever cell a move failed on, and travel height clears every piece.
+        """
+        c = (self._dim + 1) / 2          # centre of the 1..dim SVG range
+        return self.svg_to_meters([c, c], LIFT_Z_MM)
+
     def svg_to_meters(self, svg: list, z_mm: float) -> tuple:
         """Convert SVG [col, row] to robot base-frame (x, y, z) in meters."""
         # Flip Y: SVG row 0 is top of board, robot row 0 is closest to base
@@ -58,9 +67,12 @@ class CoordConverter:
 # ---------------------------------------------------------------------------
 
 class MotionSequencer:
-    def __init__(self, arm_client: ActionClient, gripper_client: ActionClient):
+    def __init__(self, arm_client: ActionClient, gripper_client: ActionClient,
+                 move_retries: int = 2, logger=None):
         self._arm     = arm_client
         self._gripper = gripper_client
+        self.move_retries = move_retries   # extra attempts after the first
+        self._log     = logger
 
     async def _send_arm(self, x, y, z) -> bool:
         goal            = MoveArm.Goal()
@@ -86,17 +98,52 @@ class MotionSequencer:
         ax, ay, az = conv.svg_to_meters(after_svg,  PICKUP_Z_MM)
         lz         = conv.lift_z
 
-        ok = True
-        ok = ok and await self._send_gripper(open_=True)   # open before approaching
-        ok = ok and await self._send_arm(bx, by, lz)       # hover above piece
-        ok = ok and await self._send_arm(bx, by, bz)       # descend onto piece
-        ok = ok and await self._send_gripper(open_=False)  # grip
-        ok = ok and await self._send_arm(bx, by, lz)       # lift
-        ok = ok and await self._send_arm(ax, ay, lz)       # travel to target column
-        ok = ok and await self._send_arm(ax, ay, az)       # descend to target
-        ok = ok and await self._send_gripper(open_=True)   # release
-        ok = ok and await self._send_arm(ax, ay, lz)       # retreat upward
-        return ok
+        # Every step is an absolute pose or gripper command, so it is safe to
+        # re-send. Index into this list is what recovery resumes from.
+        steps = [
+            lambda: self._send_gripper(open_=True),    # 0 open before approaching
+            lambda: self._send_arm(bx, by, lz),        # 1 hover above piece
+            lambda: self._send_arm(bx, by, bz),        # 2 descend onto piece
+            lambda: self._send_gripper(open_=False),   # 3 grip
+            lambda: self._send_arm(bx, by, lz),        # 4 lift
+            lambda: self._send_arm(ax, ay, lz),        # 5 travel to target column
+            lambda: self._send_arm(ax, ay, az),        # 6 descend to target
+            lambda: self._send_gripper(open_=True),    # 7 release
+            lambda: self._send_arm(ax, ay, lz),        # 8 retreat upward
+        ]
+
+        attempts = self.move_retries + 1
+        start    = 0
+        for attempt in range(1, attempts + 1):
+            failed = None
+            for i in range(start, len(steps)):
+                if not await steps[i]():
+                    failed = i
+                    break
+            if failed is None:
+                return True
+
+            self._warn(f'pick_and_place step {failed} failed '
+                       f'(attempt {attempt}/{attempts}); returning home')
+            # Home after EVERY failure, including the last one.
+            if not await self._send_arm(*conv.home()):
+                self._warn('could not reach home pose; giving up')
+                return False
+
+            # Resume point: once the piece is gripped (steps 4-7) keep holding
+            # it — re-opening the gripper at home would drop it. Steps 0-3 and
+            # the retreat restart where they failed / from the top.
+            if failed <= 3:
+                start = 0
+            elif failed <= 7:
+                start = 4 if failed == 4 else 5
+            else:
+                start = 8
+        return False
+
+    def _warn(self, text: str):
+        if self._log is not None:
+            self._log.warn(text)
 
 
 # ---------------------------------------------------------------------------
@@ -240,7 +287,12 @@ class RobotControl(Node):
             BoardState, '/vision/board_state', self._on_board_state, 10,
             callback_group=cb_group)
 
-        self._seq           = MotionSequencer(self._arm_client, self._gripper_client)
+        # Extra attempts after a failed move (each preceded by a return home).
+        self.declare_parameter('move_retries', 2)
+        self._seq           = MotionSequencer(
+            self._arm_client, self._gripper_client,
+            move_retries=self.get_parameter('move_retries').value,
+            logger=self.get_logger())
         self._game_instance = None
         self._current_game  = None
 
