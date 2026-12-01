@@ -17,7 +17,7 @@ pytest.importorskip('rclpy')
 pytest.importorskip('gamesmanros_interfaces')
 
 from gamesmanros import scene                                   # noqa: E402
-from gamesmanros.centers import get_centers, get_dim            # noqa: E402
+from gamesmanros.centers import get_centers                     # noqa: E402
 from gamesmanros.robot_control import CoordConverter, PICKUP_Z_MM   # noqa: E402
 
 

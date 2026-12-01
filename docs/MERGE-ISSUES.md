@@ -4,7 +4,7 @@ State after merging (Manlin) and (Ryan) onto `meow`.
 
 **Builds:** 4 packages, clean.
 **Tests:** 16 of 18 pass.
-**Runtime:** fixed 2026-12-01 — issues 1 and 2 are resolved (see below); 18 of 18 tests pass and a full dodgem move runs through MoveIt on mock hardware.
+**Runtime:** issues 1 and 2 are fixed and verified in the container (2026-12-01): a full dodgem move runs through MoveIt on mock hardware.
 
 The merge itself is complete — no conflicts remain. Everything below is a
 collision between two branches that were developed in parallel and never saw
@@ -31,9 +31,11 @@ Only `robot_control.py` was updated. `arm_controller.py`, `scene.py` and
 
 ## 1. `arm_controller` cannot start — FIXED
 
-The slab is the calibrated physical board, which is the same for every game, so
-`_setup_scene()` no longer looks up a game or variant at all. Scene setup is also
-non-fatal now. Original report:
+**Fix:** `_setup_scene` now builds a bare `CoordConverter()` (calibrated board
+size). The scene needs no per-game geometry: every game's cells are fitted into
+the same unit square, which maps onto the same physical board, so no variant is
+needed either. Original report below.
+
 
 `_setup_scene()` runs during `__init__`, and every line of it fails:
 
@@ -59,10 +61,13 @@ so the scene may need to be built per-move rather than once at startup.
 
 ## 2. `scene.py` collision geometry — FIXED
 
-`centers.py` fits every game into the unit square `[0,1]²` (checked in
-`normalized_centers`), so the board is `normalized_to_meters((0,0))` to `((1,1))`.
-**Still to do (Manlin):** `BOARD_THICKNESS_MM`, `PIECE_HEIGHT_MM` and
-`PIECE_RADIUS_MM` are unmeasured placeholders. Original report:
+**Fix:** the unit square is `[0,1]` (`BoardGeometry.normalized_centers`), so
+`board_box()` spans `normalized_to_meters((0,0))`..`((1,1))` = 150×150 mm.
+`piece_cylinder()` also takes normalized `(u, v)`, which is what `vision_node`
+publishes in `board_x/board_y` since `f5cdd79`. `arm_controller` skips (and
+warns about) a piece seen just off the board instead of crashing. Checked on the
+host against dodgem, dao, ninemensmorris and 3spot. Original report below.
+
 
 ```python
 x1, y1, _ = conv.svg_to_meters([conv.dim, conv.dim], 0.0)

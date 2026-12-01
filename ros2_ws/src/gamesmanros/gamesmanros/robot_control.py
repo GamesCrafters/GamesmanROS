@@ -58,11 +58,13 @@ class MotionSequencer:
         gripper_client: ActionClient,
         logger=None,
         dry_run: bool = False,
+        move_retries: int = 2,
     ):
         self._arm = arm_client
         self._gripper = gripper_client
         self._logger = logger
         self.dry_run = dry_run
+        self.move_retries = move_retries   # extra attempts after the first
 
     async def _send_arm(self, x, y, z) -> bool:
         if self.dry_run:
@@ -109,17 +111,52 @@ class MotionSequencer:
             return False
         lz = conv.lift_z
 
-        ok = True
-        ok = ok and await self._send_gripper(open_=True)   # open before approaching
-        ok = ok and await self._send_arm(bx, by, lz)       # hover above piece
-        ok = ok and await self._send_arm(bx, by, bz)       # descend onto piece
-        ok = ok and await self._send_gripper(open_=False)  # grip
-        ok = ok and await self._send_arm(bx, by, lz)       # lift
-        ok = ok and await self._send_arm(ax, ay, lz)       # travel to target column
-        ok = ok and await self._send_arm(ax, ay, az)       # descend to target
-        ok = ok and await self._send_gripper(open_=True)   # release
-        ok = ok and await self._send_arm(ax, ay, lz)       # retreat upward
-        return ok
+        # Every step is an absolute pose or gripper command, so it is safe to
+        # re-send. Index into this list is what recovery resumes from.
+        steps = [
+            lambda: self._send_gripper(open_=True),    # 0 open before approaching
+            lambda: self._send_arm(bx, by, lz),        # 1 hover above piece
+            lambda: self._send_arm(bx, by, bz),        # 2 descend onto piece
+            lambda: self._send_gripper(open_=False),   # 3 grip
+            lambda: self._send_arm(bx, by, lz),        # 4 lift
+            lambda: self._send_arm(ax, ay, lz),        # 5 travel to target column
+            lambda: self._send_arm(ax, ay, az),        # 6 descend to target
+            lambda: self._send_gripper(open_=True),    # 7 release
+            lambda: self._send_arm(ax, ay, lz),        # 8 retreat upward
+        ]
+
+        attempts = self.move_retries + 1
+        start    = 0
+        for attempt in range(1, attempts + 1):
+            failed = None
+            for i in range(start, len(steps)):
+                if not await steps[i]():
+                    failed = i
+                    break
+            if failed is None:
+                return True
+
+            self._warn(f'pick_and_place step {failed} failed '
+                       f'(attempt {attempt}/{attempts}); returning home')
+            # Home after EVERY failure, including the last one.
+            if not await self._send_arm(*conv.home()):
+                self._warn('could not reach home pose; giving up')
+                return False
+
+            # Resume point: once the piece is gripped (steps 4-7) keep holding
+            # it — re-opening the gripper at home would drop it. Steps 0-3 and
+            # the retreat restart where they failed / from the top.
+            if failed <= 3:
+                start = 0
+            elif failed <= 7:
+                start = 4 if failed == 4 else 5
+            else:
+                start = 8
+        return False
+
+    def _warn(self, text: str):
+        if self._logger:
+            self._logger.warn(text)
 
 
 # ---------------------------------------------------------------------------
@@ -288,9 +325,12 @@ class RobotControl(Node):
             callback_group=cb_group)
 
         dry_run = bool(self.get_parameter("dry_run").value)
+        # Extra attempts after a failed move (each preceded by a return home).
+        self.declare_parameter("move_retries", 2)
         self._seq = MotionSequencer(
             self._arm_client, self._gripper_client,
-            logger=self.get_logger(), dry_run=dry_run)
+            logger=self.get_logger(), dry_run=dry_run,
+            move_retries=int(self.get_parameter("move_retries").value))
         self._game_instance = None
         self._current_game = None
 
