@@ -29,7 +29,13 @@ Only `robot_control.py` was updated. `arm_controller.py`, `scene.py` and
 
 ---
 
-## 1. `arm_controller` cannot start — BLOCKING
+## 1. `arm_controller` cannot start — FIXED (verify in container)
+
+**Fix:** `_setup_scene` now builds a bare `CoordConverter()` (calibrated board
+size). The scene needs no per-game geometry: every game's cells are fitted into
+the same unit square, which maps onto the same physical board, so no variant is
+needed either. Original report below.
+
 
 `_setup_scene()` runs during `__init__`, and every line of it fails:
 
@@ -53,7 +59,15 @@ which needs a live robot description.
 `game_id` parameter but no `variant_id`; `ExecuteMove.action` now carries both,
 so the scene may need to be built per-move rather than once at startup.
 
-## 2. `scene.py` collision geometry — BLOCKING, same root cause
+## 2. `scene.py` collision geometry — FIXED (verify in container)
+
+**Fix:** the unit square is `[0,1]` (`BoardGeometry.normalized_centers`), so
+`board_box()` spans `normalized_to_meters((0,0))`..`((1,1))` = 150×150 mm.
+`piece_cylinder()` also takes normalized `(u, v)`, which is what `vision_node`
+publishes in `board_x/board_y` since `f5cdd79`. `arm_controller` skips (and
+warns about) a piece seen just off the board instead of crashing. Checked on the
+host against dodgem, dao, ninemensmorris and 3spot. Original report below.
+
 
 ```python
 x1, y1, _ = conv.svg_to_meters([conv.dim, conv.dim], 0.0)

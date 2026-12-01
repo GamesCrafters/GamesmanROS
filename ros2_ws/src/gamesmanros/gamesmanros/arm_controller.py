@@ -52,8 +52,7 @@ from gamesmanros_interfaces.action import MoveArm
 from gamesmanros_interfaces.msg import BoardState
 
 from . import scene
-from .centers import get_dim
-from .robot_control import CoordConverter
+from .coords import CoordConverter, CoordinateError
 
 BASE_FRAME = 'g_base'  # root link of mycobot_280_moveit_config's URDF
 LIN_PIPELINE  = 'pilz_industrial_motion_planner'
@@ -127,13 +126,12 @@ class ArmController(Node):
     def _setup_scene(self):
         self.declare_parameter('game_id', '')
         game = self.get_parameter('game_id').value or scene.DEFAULT_GAME
-        dim = get_dim(game)
-        self._conv, self._pieces = None, ()
-        if not dim:
-            self.get_logger().warn(
-                f'no board dimensions for {game!r} — planning without a collision scene')
-            return
-        self._conv = CoordConverter(dim)
+        # The board footprint is the calibrated physical board (calibration.py),
+        # which is the same for every game: centers.py fits each game's cells
+        # into the unit square that CoordConverter maps onto it. So the scene
+        # needs no per-game geometry, and no variant.
+        self._pieces = ()
+        self._conv = CoordConverter()
         if self._sync_scene([]):
             self.get_logger().info(f'collision scene: {game} board (pieces follow /vision/board_state)')
         self.create_subscription(BoardState, '/vision/board_state', self._on_board_state, 10)
@@ -162,11 +160,16 @@ class ArmController(Node):
         return obj
 
     def _sync_scene(self, pieces: list) -> bool:
-        """Replace the scene's contents with the board plus these pieces ((x, y) in cell units)."""
+        """Replace the scene's contents with the board plus these pieces (normalized (u, v))."""
         cx, cy, cz, sx, sy, sz = scene.board_box(self._conv)
         objs = [self._object('board', SolidPrimitive.BOX, (sx, sy, sz), cx, cy, cz)]
         for i, (bx, by) in enumerate(pieces):
-            px, py, pz, h, r = scene.piece_cylinder(self._conv, bx, by)
+            try:
+                px, py, pz, h, r = scene.piece_cylinder(self._conv, bx, by)
+            except CoordinateError:
+                # A tag seen just past the board edge: not a board obstacle.
+                self.get_logger().warn(f'piece at ({bx}, {by}) is off the board — not in scene')
+                continue
             objs.append(self._object(f'piece_{i}', SolidPrimitive.CYLINDER, (h, r), px, py, pz))
         try:
             with self._moveit.get_planning_scene_monitor().read_write() as ps:
