@@ -1,3 +1,23 @@
+# ACTUALLY DO THIS
+
+CHANGE THE DOCKER COMPOSE YML
+
+add device ttyAMA0
+
+
+xhost +local:
+docker compose -f docker/docker-compose.yml run --rm -e DISPLAY=$DISPLAY -e LIBGL_ALWAYS_SOFTWARE=1 dev
+
+colcon build --symlink-install
+
+source install/setup.bash
+
+
+ros2 launch mycobot_280_moveit_config demo.launch.py hardware:=true
+ros2 launch gamesmanros gamesmanros.launch.py hardware:=true port:=/dev/ttyAMA0 baud:=1000000
+ros2 run gamesmanros game_manager
+
+
 # Real-arm runbook (Raspberry Pi)
 
 You'll use 2 terminals, plus a third for emergencies. Every command is one line — paste only the command, not the code fences.

@@ -27,6 +27,7 @@ services:
     # network_mode: host        # DDS discovery to the Pi over the LAN
     # devices:
     #   - /dev/video0:/dev/video0   # USB camera passthrough
+    #  - /dev/ttyAMA0:/dev/ttyAMA0   # for robot
     # volumes:
     #   - ../ros2_ws:/ws
     #   - /tmp/.X11-unix:/tmp/.X11-unix:rw
