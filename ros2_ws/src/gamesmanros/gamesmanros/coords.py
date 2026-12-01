@@ -45,6 +45,14 @@ class CoordConverter:
         self.lift_z = lift_z_mm / 1000.0
         self.workspace_limit_mm = workspace_limit_mm
 
+    def home(self) -> tuple[float, float, float]:
+        """Recovery pose: board centre at travel height.
+
+        The centre of the board is the point most likely to be reachable
+        whatever cell a move failed on, and travel height clears every piece.
+        """
+        return self.normalized_to_meters((0.5, 0.5), self.lift_z * 1000.0)
+
     def normalized_to_meters(
         self, point: list[float] | tuple[float, float], z_mm: float
     ) -> tuple[float, float, float]:
