@@ -26,7 +26,9 @@ BOARD_HEIGHT_MM = 150.0
 #   x = (u' * width)  - origin_x
 #   y = (v' * height) + origin_y
 # where u'/v' are optionally flipped from normalized UWAPI coordinates.
-ORIGIN_X_MM = BOARD_WIDTH_MM / 2.0 + 50.0  # 125 mm
+# Board centred on the base's x axis (assumed until the real setup is measured;
+# ROS 1 used BOARD_WIDTH_MM / 2 + 50 = 125 mm, i.e. shifted 50 mm toward -x).
+ORIGIN_X_MM = BOARD_WIDTH_MM / 2.0  # 75 mm
 ORIGIN_Y_MM = 100.0
 
 FLIP_X = False

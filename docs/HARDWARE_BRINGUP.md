@@ -47,7 +47,7 @@ ros2 param set /joint_trajectory speed 20
 **First move** (board centre, travel height):
 
 ```
-ros2 action send_goal /move_arm gamesmanros_interfaces/action/MoveArm "{x: -0.05, y: 0.2125, z: 0.185}" --feedback
+ros2 action send_goal /move_arm gamesmanros_interfaces/action/MoveArm "{x: 0.0, y: 0.175, z: 0.185}" --feedback
 ```
 
 Watch the path. Cut the power if anything looks wrong. A good run ends with `success: true`.
@@ -55,11 +55,14 @@ Watch the path. Cut the power if anything looks wrong. A good run ends with `suc
 **Then a short hop** (cell 14), and back:
 
 ```
-ros2 action send_goal /move_arm gamesmanros_interfaces/action/MoveArm "{x: -0.0312, y: 0.1562, z: 0.185}" --feedback
-ros2 action send_goal /move_arm gamesmanros_interfaces/action/MoveArm "{x: -0.05, y: 0.2125, z: 0.185}" --feedback
+ros2 action send_goal /move_arm gamesmanros_interfaces/action/MoveArm "{x: 0.0188, y: 0.1188, z: 0.185}" --feedback
+ros2 action send_goal /move_arm gamesmanros_interfaces/action/MoveArm "{x: 0.0, y: 0.175, z: 0.185}" --feedback
 ```
 
 The numbers are metres from the base, not radians. Stay at z = 0.185 for now.
+They assume the board is centred on the base's x axis with its near edge 100 mm out
+(`calibration.py`). If the board moves, regenerate them with
+`python3 -m gamesmanros.centers_cli dodgem regular`.
 
 ## Terminal 3 (only when needed): make the arm limp
 

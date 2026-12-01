@@ -92,18 +92,26 @@ Expected from #4: version **>= 4.7** and `True`.
 **You do not need the robot.** MoveIt runs against mock hardware, so you can build
 the config and validate OMPL planning in RViz with nothing plugged in.
 
-On Linux, RViz works directly. On macOS you need XQuartz:
+On Linux, RViz works directly. **On macOS, do not use XQuartz** — OpenGL
+forwarded through it tops out at 1.4 and RViz2 dies with
+`Unable to create the rendering window after 100 tries`. Instead, RViz renders
+inside the container on a virtual display and you view it over VNC:
 
 ```bash
-brew install --cask xquartz
-open -a XQuartz
-# XQuartz → Settings → Security → check "Allow connections from network clients"
-# then log out and back in
-xhost + 127.0.0.1
+# Mac: start the container with the VNC port published
+docker compose -f docker/docker-compose.yml run --rm --service-ports --name gm dev
+
+# container: start the virtual desktop (source it, don't run it)
+source /scripts/vnc.sh
+colcon build --symlink-install && source install/setup.bash
+ros2 launch mycobot_280_moveit_config demo.launch.py
+
+# Mac: view it (built-in Screen Sharing; password: gamesman)
+open vnc://localhost:5901
 ```
 
-Then launch the container as normal — `DISPLAY` is already wired up in the
-compose file. Expect software rendering; it is usable but not fast.
+Other shells (`docker exec -it gm bash`) only need `source /scripts/vnc.sh`
+if they launch a GUI. Rendering is software (Mesa llvmpipe): slow, but correct.
 
 ### Track B — Vision
 

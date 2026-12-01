@@ -20,6 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       python3-transforms3d \
       python3-pip \
       libgl1 libglib2.0-0 \
+      xvfb x11vnc fluxbox libgl1-mesa-dri mesa-utils \
       vim less \
  && rm -rf /var/lib/apt/lists/*
 
