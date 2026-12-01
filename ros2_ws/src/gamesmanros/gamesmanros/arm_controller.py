@@ -125,18 +125,17 @@ class ArmController(Node):
     # ------------------------------------------------------------------
 
     def _setup_scene(self):
-        self.declare_parameter('game_id', '')
-        game = self.get_parameter('game_id').value or scene.DEFAULT_GAME
-        dim = get_dim(game)
+        # TODO(collision): REQUIRED before running on the real arm.
+        # The collision scene is disabled because this method and scene.py still
+        # use the pre-refactor coordinate API (get_dim(game), CoordConverter(dim),
+        # svg_to_meters). Port them to coords.CoordConverter / get_dim(game,
+        # variant) and confirm the units of vision's board_x / board_y. The old
+        # body is in git history (before the recovery merge). Without it the
+        # planners can swing the elbow through the board and pieces.
         self._conv, self._pieces = None, ()
-        if not dim:
-            self.get_logger().warn(
-                f'no board dimensions for {game!r} — planning without a collision scene')
-            return
-        self._conv = CoordConverter(dim)
-        if self._sync_scene([]):
-            self.get_logger().info(f'collision scene: {game} board (pieces follow /vision/board_state)')
-        self.create_subscription(BoardState, '/vision/board_state', self._on_board_state, 10)
+        self.get_logger().error(
+            'COLLISION SCENE DISABLED - board and pieces are NOT obstacles. '
+            'Fine for RViz; do not run on the real arm until this is ported.')
 
     def _on_board_state(self, msg: BoardState):
         pieces = tuple(sorted((round(d.board_x, 3), round(d.board_y, 3))
