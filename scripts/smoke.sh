@@ -61,7 +61,7 @@ G=$(grep -c "grip #" /tmp/mock.log 2>/dev/null); G=${G:-0}
 [ "$N" = "6" ] && ok "6 arm goals"     || bad "arm goals: got $N expected 6"
 [ "$G" = "3" ] && ok "3 gripper goals" || bad "gripper goals: got $G expected 3"
 
-kill $MOCK $RC 2>/dev/null; wait 2>/dev/null
+kill $MOCK $RC 2>/dev/null; pkill -f mock_hardware; pkill -f lib/gamesmanros/robot_control; wait 2>/dev/null
 
 echo
 echo "6. reachability sweep"
@@ -74,7 +74,7 @@ ros2 run gamesmanros reach_sweep --ros-args -p game:=dodgem -p mode:=cells \
 grep -q "32/32 goals planned" /tmp/sweep.log \
   && ok "all 32 dodgem goals planned" \
   || bad "sweep: $(grep 'goals planned' /tmp/sweep.log || echo 'no result')"
-kill $MOCK2 2>/dev/null; wait 2>/dev/null
+kill $MOCK2 2>/dev/null; pkill -f mock_hardware; wait 2>/dev/null
 
 echo
 echo "────────────────────────────────"

@@ -33,6 +33,20 @@ from .centers import GeometryError, get_centers
 from .coords import CoordinateError, CoordConverter
 
 
+SERVER_WAIT_S = 5.0   # fail a move instead of hanging when a server is down
+
+
+def board_string(position: str) -> str:
+    """UWAPI position without its turn prefix: '1_--x-' -> '--x-'.
+
+    Move indices (M_4_5_x) count from the first board character, so indexing
+    the raw position is off by two.
+    """
+    if len(position) > 1 and position[1] == '_':
+        return position[2:]
+    return position
+
+
 # ---------------------------------------------------------------------------
 # Motion sequencer — fully async, no spin_until_future_complete
 # ---------------------------------------------------------------------------
@@ -57,8 +71,12 @@ class MotionSequencer:
             if self._logger:
                 self._logger.info(f"[dry-run] arm → ({x:.4f}, {y:.4f}, {z:.4f})")
             return True
+        if not self._arm.wait_for_server(timeout_sec=SERVER_WAIT_S):
+            if self._logger:
+                self._logger.error('move_arm action server not available')
+            return False
         goal = MoveArm.Goal()
-        goal.x, goal.y, goal.z = x, y, z
+        goal.x, goal.y, goal.z = float(x), float(y), float(z)
         gh = await self._arm.send_goal_async(goal)
         if not gh.accepted:
             return False
@@ -70,6 +88,10 @@ class MotionSequencer:
             if self._logger:
                 self._logger.info(f"[dry-run] gripper {'open' if open_ else 'close'}")
             return True
+        if not self._gripper.wait_for_server(timeout_sec=SERVER_WAIT_S):
+            if self._logger:
+                self._logger.error('move_gripper action server not available')
+            return False
         goal = MoveGripper.Goal()
         goal.open = open_
         gh = await self._gripper.send_goal_async(goal)
@@ -186,7 +208,7 @@ class Type2(BaseType):
         parts       = move.split('_')
         start_index = int(parts[1])
         end_index   = int(parts[2])
-        start_pos, end_pos = positions
+        start_pos, end_pos = (board_string(p) for p in positions)
         if start_pos[end_index] != end_pos[end_index] and start_pos[end_index] != '-':
             ok = await self.seq.pick_and_place(
                 self.conv, self.pick_coord(end_index), self.capture)
@@ -222,7 +244,7 @@ class Type7(BaseType):
         parts       = move.split('_')
         start_index = int(parts[1])
         end_index   = int(parts[2])
-        start_pos, end_pos = positions
+        start_pos, end_pos = (board_string(p) for p in positions)
         if start_pos[end_index] != end_pos[end_index] and start_pos[end_index] != '-':
             ok = await self.seq.pick_and_place(
                 self.conv, self.pick_coord(end_index), self.capture)

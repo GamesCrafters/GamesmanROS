@@ -52,15 +52,20 @@ from gamesmanros_interfaces.action import MoveArm
 from gamesmanros_interfaces.msg import BoardState
 
 from . import scene
-from .centers import get_dim
-from .robot_control import CoordConverter
+from .coords import CoordConverter, CoordinateError
 
 BASE_FRAME = 'g_base'  # root link of mycobot_280_moveit_config's URDF
 LIN_PIPELINE  = 'pilz_industrial_motion_planner'
 LIN_PLANNER   = 'LIN'
 OMPL_PIPELINE = 'ompl'
 OMPL_PLANNER  = 'RRTConnectkConfigDefault'
-LIN_SCALING   = 0.5   # fraction of the Cartesian limits (pilz_cartesian_limits.yaml)
+LIN_SCALING   = 0.5   # fraction of the Cartesian velocity limit (pilz_cartesian_limits.yaml)
+# LIN acceleration is scaled separately and much lower. Pilz rejects the whole
+# plan if ANY joint exceeds its acceleration limit, and near the board a brisk
+# Cartesian ramp needs more than 2 rad/s^2 from the elbow — at 0.5 nearly every
+# 50 mm descent was refused and handed to OMPL, which is exactly the motion that
+# must stay straight.
+LIN_ACC_SCALING = 0.1
 OMPL_SCALING  = 0.3   # fraction of the joint limits (joint_limits.yaml)
 PLANNING_GROUP = 'arm_group'
 EEF_LINK = 'joint6_flange'
@@ -97,7 +102,7 @@ class ArmController(Node):
         self._orientation = _EEF_ORIENTATION_DOWN if mode == 'down' else _EEF_ORIENTATION
         self.get_logger().info(f'end-effector orientation: {mode}')
 
-        self._lin_params = self._make_params(LIN_PIPELINE, LIN_PLANNER, LIN_SCALING)
+        self._lin_params = self._make_params(LIN_PIPELINE, LIN_PLANNER, LIN_SCALING, LIN_ACC_SCALING)
         self._ompl_params = self._make_params(OMPL_PIPELINE, OMPL_PLANNER, OMPL_SCALING)
         if self._lin_params is None:
             self.get_logger().warn(
@@ -125,17 +130,17 @@ class ArmController(Node):
     # ------------------------------------------------------------------
 
     def _setup_scene(self):
-        # TODO(collision): REQUIRED before running on the real arm.
-        # The collision scene is disabled because this method and scene.py still
-        # use the pre-refactor coordinate API (get_dim(game), CoordConverter(dim),
-        # svg_to_meters). Port them to coords.CoordConverter / get_dim(game,
-        # variant) and confirm the units of vision's board_x / board_y. The old
-        # body is in git history (before the recovery merge). Without it the
-        # planners can swing the elbow through the board and pieces.
-        self._conv, self._pieces = None, ()
-        self.get_logger().error(
-            'COLLISION SCENE DISABLED - board and pieces are NOT obstacles. '
-            'Fine for RViz; do not run on the real arm until this is ported.')
+        self.declare_parameter('game_id', '')
+        game = self.get_parameter('game_id').value or scene.DEFAULT_GAME
+        # The board footprint is the calibrated physical board (calibration.py),
+        # which is the same for every game: centers.py fits each game's cells
+        # into the unit square that CoordConverter maps onto it. So the scene
+        # needs no per-game geometry, and no variant.
+        self._pieces = ()
+        self._conv = CoordConverter()
+        if self._sync_scene([]):
+            self.get_logger().info(f'collision scene: {game} board (pieces follow /vision/board_state)')
+        self.create_subscription(BoardState, '/vision/board_state', self._on_board_state, 10)
 
     def _on_board_state(self, msg: BoardState):
         pieces = tuple(sorted((round(d.board_x, 3), round(d.board_y, 3))
@@ -161,11 +166,16 @@ class ArmController(Node):
         return obj
 
     def _sync_scene(self, pieces: list) -> bool:
-        """Replace the scene's contents with the board plus these pieces ((x, y) in cell units)."""
+        """Replace the scene's contents with the board plus these pieces (normalized (u, v))."""
         cx, cy, cz, sx, sy, sz = scene.board_box(self._conv)
         objs = [self._object('board', SolidPrimitive.BOX, (sx, sy, sz), cx, cy, cz)]
         for i, (bx, by) in enumerate(pieces):
-            px, py, pz, h, r = scene.piece_cylinder(self._conv, bx, by)
+            try:
+                px, py, pz, h, r = scene.piece_cylinder(self._conv, bx, by)
+            except CoordinateError:
+                # A tag seen just past the board edge: not a board obstacle.
+                self.get_logger().warn(f'piece at ({bx}, {by}) is off the board — not in scene')
+                continue
             objs.append(self._object(f'piece_{i}', SolidPrimitive.CYLINDER, (h, r), px, py, pz))
         try:
             with self._moveit.get_planning_scene_monitor().read_write() as ps:
@@ -192,7 +202,8 @@ class ArmController(Node):
         pose.pose.orientation.w = round(q[3], 6)
         return pose
 
-    def _make_params(self, pipeline: str, planner: str, scaling: float):
+    def _make_params(self, pipeline: str, planner: str, scaling: float,
+                     acc_scaling: float = None):
         """Build PlanRequestParameters for one planner, or None if that fails.
 
         Humble's PlanRequestParameters takes only the MoveItPy instance (it loads
@@ -204,7 +215,7 @@ class ArmController(Node):
             p.planning_pipeline = pipeline
             p.planner_id = planner
             p.max_velocity_scaling_factor = scaling
-            p.max_acceleration_scaling_factor = scaling
+            p.max_acceleration_scaling_factor = scaling if acc_scaling is None else acc_scaling
             return p
         except Exception as e:
             self.get_logger().warn(f'pipeline {pipeline!r} unavailable: {e}')
@@ -262,12 +273,41 @@ class ArmController(Node):
         goal_handle.publish_feedback(feedback)
 
         # Humble's signature: execute(group_name, robot_trajectory, blocking=True).
-        self._moveit.execute(PLANNING_GROUP, plan_result.trajectory, blocking=True)
+        status = self._moveit.execute(PLANNING_GROUP, plan_result.trajectory, blocking=True)
+
+        # A planned trajectory can still be refused or aborted by the controller
+        # (start-state tolerance, driver not running). Do not report that as a move.
+        if not self._executed(status):
+            self.planner_stats['failed'] += 1
+            self.get_logger().error(
+                f'Execution failed for ({x:.3f}, {y:.3f}, {z:.3f}): {self._status_text(status)}')
+            result.success = False
+            result.message = f'Execution failed ({self._status_text(status)})'
+            goal_handle.abort()
+            return result
 
         result.success = True
         result.message = f'OK ({planner})'
         goal_handle.succeed()
         return result
+
+    @staticmethod
+    def _status_text(status) -> str:
+        return str(getattr(status, 'status', status))
+
+    @classmethod
+    def _executed(cls, status) -> bool:
+        """True unless MoveIt positively reports a failed execution."""
+        if status is None:          # older bindings return nothing
+            return True
+        if isinstance(status, bool):
+            return status
+        text = cls._status_text(status).upper()
+        if 'SUCCEEDED' in text:
+            return True
+        if any(w in text for w in ('ABORTED', 'FAILED', 'TIMED_OUT', 'PREEMPTED', 'UNKNOWN')):
+            return False
+        return bool(status)
 
 
 def main():
