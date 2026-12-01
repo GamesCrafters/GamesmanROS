@@ -4,7 +4,7 @@ State after merging (Manlin) and (Ryan) onto `meow`.
 
 **Builds:** 4 packages, clean.
 **Tests:** 16 of 18 pass.
-**Runtime:** `arm_controller` cannot start. See issue 1.
+**Runtime:** fixed 2026-12-01 — issues 1 and 2 are resolved (see below); 18 of 18 tests pass and a full dodgem move runs through MoveIt on mock hardware.
 
 The merge itself is complete — no conflicts remain. Everything below is a
 collision between two branches that were developed in parallel and never saw
@@ -29,7 +29,11 @@ Only `robot_control.py` was updated. `arm_controller.py`, `scene.py` and
 
 ---
 
-## 1. `arm_controller` cannot start — BLOCKING
+## 1. `arm_controller` cannot start — FIXED
+
+The slab is the calibrated physical board, which is the same for every game, so
+`_setup_scene()` no longer looks up a game or variant at all. Scene setup is also
+non-fatal now. Original report:
 
 `_setup_scene()` runs during `__init__`, and every line of it fails:
 
@@ -53,7 +57,12 @@ which needs a live robot description.
 `game_id` parameter but no `variant_id`; `ExecuteMove.action` now carries both,
 so the scene may need to be built per-move rather than once at startup.
 
-## 2. `scene.py` collision geometry — BLOCKING, same root cause
+## 2. `scene.py` collision geometry — FIXED
+
+`centers.py` fits every game into the unit square `[0,1]²` (checked in
+`normalized_centers`), so the board is `normalized_to_meters((0,0))` to `((1,1))`.
+**Still to do (Manlin):** `BOARD_THICKNESS_MM`, `PIECE_HEIGHT_MM` and
+`PIECE_RADIUS_MM` are unmeasured placeholders. Original report:
 
 ```python
 x1, y1, _ = conv.svg_to_meters([conv.dim, conv.dim], 0.0)

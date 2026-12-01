@@ -11,7 +11,10 @@ Bringup order:
   5. vision_node         — AR tag TF2 listener (optional, set vision:=true)
      mycobot_topics + joint_trajectory — only with hardware:=true (real arm)
   6. robot_control       — Type class executor, depends on arm + gripper
-  7. game_manager        — UWAPI game loop, depends on robot_control
+  7. game_manager        — UWAPI game loop. NOT started here by default: it
+                           prompts on stdin, which `ros2 launch` does not
+                           attach. Run it in its own terminal once the arm is
+                           ready:  ros2 run gamesmanros game_manager
 
 Usage:
   ros2 launch gamesmanros gamesmanros.launch.py
@@ -30,6 +33,8 @@ from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node, LifecycleNode
 from launch_ros.parameter_descriptions import ParameterValue
+
+from gamesmanros.calibration import BOARD_WIDTH_MM, ORIGIN_X_MM, ORIGIN_Y_MM
 
 
 def _moveit_parameters():
@@ -58,6 +63,25 @@ def generate_launch_description():
     variant_id_arg = DeclareLaunchArgument(
         'variant_id', default_value='regular',
         description='Board variant; vision_node fetches cell layout for (game_id, variant_id)')
+
+    game_manager_arg = DeclareLaunchArgument(
+        'game_manager', default_value='false',
+        description='Start game_manager from this launch (it has no terminal '
+                    'for its prompts here; normally run it with `ros2 run`)')
+
+    # Board placement in the arm's base frame (see calibration.py):
+    #   x = u*width - origin_x,  y = (1-v)*height + origin_y
+    board_mm_arg = DeclareLaunchArgument(
+        'board_mm', default_value=str(BOARD_WIDTH_MM),
+        description='Side of the square the whole UWAPI board image is fitted '
+                    'into. Dodgem is 4 cells wide including its exit bars: '
+                    '150 = 37.5 mm cells, 200 = 50 mm cells (the ROS 1 layout)')
+    origin_x_arg = DeclareLaunchArgument(
+        'origin_x_mm', default_value=str(ORIGIN_X_MM),
+        description='Board left edge is this far in -x from the base centre')
+    origin_y_arg = DeclareLaunchArgument(
+        'origin_y_mm', default_value=str(ORIGIN_Y_MM),
+        description='Board near edge is this far in +y from the base centre')
 
     eef_orientation_arg = DeclareLaunchArgument(
         'eef_orientation', default_value='full',
@@ -148,7 +172,12 @@ def generate_launch_description():
         executable='robot_control',
         name='robot_control',
         output='screen',
-        parameters=[{'game_id': game_id}],
+        parameters=[{
+            'board_width_mm': ParameterValue(LaunchConfiguration('board_mm'), value_type=float),
+            'board_height_mm': ParameterValue(LaunchConfiguration('board_mm'), value_type=float),
+            'origin_x_mm': ParameterValue(LaunchConfiguration('origin_x_mm'), value_type=float),
+            'origin_y_mm': ParameterValue(LaunchConfiguration('origin_y_mm'), value_type=float),
+        }],
     )
 
     game_manager = LifecycleNode(
@@ -157,6 +186,7 @@ def generate_launch_description():
         name='game_manager',
         namespace='',
         output='screen',
+        condition=IfCondition(LaunchConfiguration('game_manager')),
     )
 
     return LaunchDescription([
@@ -167,6 +197,10 @@ def generate_launch_description():
         port_arg,
         baud_arg,
         eef_orientation_arg,
+        game_manager_arg,
+        board_mm_arg,
+        origin_x_arg,
+        origin_y_arg,
         joint_state_bridge,
         mycobot_topics,
         joint_trajectory,

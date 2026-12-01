@@ -23,7 +23,7 @@ source install/setup.bash
 Then start everything:
 
 ```
-ros2 launch gamesmanros gamesmanros.launch.py game_id:=dodgem hardware:=true port:=/dev/ttyAMA0 baud:=1000000 eef_orientation:=down
+ros2 launch gamesmanros gamesmanros.launch.py game_id:=dodgem hardware:=true port:=/dev/ttyAMA0 baud:=1000000
 ```
 
 Wait for `MycobotTopics ready`, `JointTrajectoryActionServer ready` and `ArmController ready`. Leave this terminal running.
@@ -47,19 +47,64 @@ ros2 param set /joint_trajectory speed 20
 **First move** (board centre, travel height):
 
 ```
-ros2 action send_goal /move_arm gamesmanros_interfaces/action/MoveArm "{x: -0.05, y: 0.2125, z: 0.185}" --feedback
+ros2 action send_goal /move_arm gamesmanros_interfaces/action/MoveArm "{x: 0.0, y: 0.19, z: 0.185}" --feedback
 ```
 
 Watch the path. Cut the power if anything looks wrong. A good run ends with `success: true`.
 
-**Then a short hop** (cell 14), and back:
+**Then a short hop**, and back:
 
 ```
-ros2 action send_goal /move_arm gamesmanros_interfaces/action/MoveArm "{x: -0.0312, y: 0.1562, z: 0.185}" --feedback
-ros2 action send_goal /move_arm gamesmanros_interfaces/action/MoveArm "{x: -0.05, y: 0.2125, z: 0.185}" --feedback
+ros2 action send_goal /move_arm gamesmanros_interfaces/action/MoveArm "{x: -0.03, y: 0.16, z: 0.185}" --feedback
+ros2 action send_goal /move_arm gamesmanros_interfaces/action/MoveArm "{x: 0.0, y: 0.19, z: 0.185}" --feedback
 ```
 
 The numbers are metres from the base, not radians. Stay at z = 0.185 for now.
+
+## Check the board position before any pick
+
+The layout follows the thesis (EECS-2025-128): the 150 mm board is centred on
+the arm with its near edge 100 mm from the base centre, so it spans
+**x −75 … +75 mm, y 100 … 250 mm**. The jig's base cutout puts it there. Every
+game's whole UWAPI image is fitted into that square (dodgem: 4×4 including the
+exit bars, 37.5 mm cells), so nothing is set per game.
+
+With the thesis gripper orientation (`eef_orientation:=full`, the default) all
+16 dodgem cells plan as straight-line moves in simulation. With `down`, cells 13
+and 14 (120 mm from the base) cannot be picked — do not use `down` with this
+layout.
+
+Hover over cell 14 and check the gripper is over it before any pick:
+
+```
+ros2 action send_goal /move_arm gamesmanros_interfaces/action/MoveArm "{x: 0.0188, y: 0.1188, z: 0.185}" --feedback
+```
+
+If the paper sits elsewhere, fix the paper. To test a different placement
+without the arm: `ros2 run gamesmanros reach_sweep --ros-args -p origin_x_mm:=… -p origin_y_mm:=…`
+(the same names work as launch arguments).
+
+## Move one piece
+
+Put a piece on cell 4 (second row from the far edge, leftmost column of the 4×4 dodgem grid):
+
+```
+ros2 action send_goal /execute_move gamesmanros_interfaces/action/ExecuteMove "{game_id: dodgem, variant_id: regular, move_string: M_4_5_x, current_position: '1_----o---o----xx-', new_position: '2_-----o--o----xx-'}" --feedback
+```
+
+It picks from cell 4 and places on cell 5. The pick height is
+`PICKUP_Z_MM = 135` (flange height, not fingertip); if the gripper closes above
+or presses into the piece, override it the same way: `-p pickup_z_mm:=…`.
+
+## Play a game
+
+`game_manager` prompts for the game and players, so it needs its own terminal
+(the launch does not start it):
+
+```
+docker exec -it gm bash
+source install/setup.bash && ros2 run gamesmanros game_manager
+```
 
 ## Terminal 3 (only when needed): make the arm limp
 

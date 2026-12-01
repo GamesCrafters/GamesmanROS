@@ -28,24 +28,41 @@ UWAPI_BASE = 'https://nyc.cs.berkeley.edu/universal/v1/'
 # Move selection helpers
 # ---------------------------------------------------------------------------
 
-# moves is a list of dictionaries, which are the encodings of the responses of UWAPI
+# UWAPI move values, best first, from the point of view of the player moving.
+_VALUE_ORDER = ('win', 'tie', 'draw', 'lose')
+
+
+def _pick_best(moves: list) -> dict:
+    """The solver's best move: the UWAPI move dict itself.
+
+    Among winning moves take the FASTEST win, among losing moves the SLOWEST
+    loss. Taking just the first winning move is not enough in a loopy game such
+    as dodgem — it can shuffle between winning positions forever.
+    """
+    def remoteness(m):
+        r = m.get('remoteness')
+        return r if isinstance(r, (int, float)) else float('inf')
+
+    for value in _VALUE_ORDER:
+        group = [m for m in moves if m.get('moveValue') == value]
+        if not group:
+            continue
+        if value == 'lose':
+            return max(group, key=lambda m: -1 if remoteness(m) == float('inf')
+                       else remoteness(m))
+        return min(group, key=remoteness)
+    if moves:      # unsolved / undecided: still a legal move
+        return moves[0]
+    raise RuntimeError('No moves available')
+
+
 def _pick_best_move(moves: list) -> str:
-    by_value = {} # a dictonary, whose keys are strings and values are list of strings
-    for m in moves:
-        by_value.setdefault(m['moveValue'], []).append(m['autoguiMove'])
-    for v in ('win', 'draw', 'lose'):
-        if v in by_value:
-            return by_value[v][0]
-    raise RuntimeError('No moves with known value')
+    return _pick_best(moves)['autoguiMove']
+
 
 def _pick_best_position(moves: list) -> str:
-    by_value = {}
-    for m in moves:
-        by_value.setdefault(m['moveValue'], []).append(m['position'])
-    for v in ('win', 'draw', 'lose'):
-        if v in by_value:
-            return by_value[v][0]
-    raise RuntimeError('No positions with known value')
+    return _pick_best(moves)['position']
+
 
 def _human_pick(moves: list, show_values: bool) -> tuple:
     print('\nAvailable moves:')
@@ -169,8 +186,9 @@ class GameManager(LifecycleNode):
             if human:
                 move_str, new_pos = _human_pick(moves, self._show_values)
             else:
-                move_str = _pick_best_move(moves)
-                new_pos  = _pick_best_position(moves)
+                best     = _pick_best(moves)
+                move_str = best['autoguiMove']
+                new_pos  = best['position']
                 self._send_robot_move(move_str, current_pos, new_pos)
 
             player = 'A' if a_turn else 'B'
