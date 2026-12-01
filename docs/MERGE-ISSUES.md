@@ -4,7 +4,7 @@ State after merging (Manlin) and (Ryan) onto `meow`.
 
 **Builds:** 4 packages, clean.
 **Tests:** 16 of 18 pass.
-**Runtime:** `arm_controller` cannot start. See issue 1.
+**Runtime:** issues 1 and 2 are fixed and verified in the container (2026-12-01): a full dodgem move runs through MoveIt on mock hardware.
 
 The merge itself is complete — no conflicts remain. Everything below is a
 collision between two branches that were developed in parallel and never saw
@@ -29,7 +29,7 @@ Only `robot_control.py` was updated. `arm_controller.py`, `scene.py` and
 
 ---
 
-## 1. `arm_controller` cannot start — FIXED (verify in container)
+## 1. `arm_controller` cannot start — FIXED
 
 **Fix:** `_setup_scene` now builds a bare `CoordConverter()` (calibrated board
 size). The scene needs no per-game geometry: every game's cells are fitted into
@@ -59,7 +59,7 @@ which needs a live robot description.
 `game_id` parameter but no `variant_id`; `ExecuteMove.action` now carries both,
 so the scene may need to be built per-move rather than once at startup.
 
-## 2. `scene.py` collision geometry — FIXED (verify in container)
+## 2. `scene.py` collision geometry — FIXED
 
 **Fix:** the unit square is `[0,1]` (`BoardGeometry.normalized_centers`), so
 `board_box()` spans `normalized_to_meters((0,0))`..`((1,1))` = 150×150 mm.

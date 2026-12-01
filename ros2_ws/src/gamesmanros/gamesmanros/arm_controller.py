@@ -59,7 +59,13 @@ LIN_PIPELINE  = 'pilz_industrial_motion_planner'
 LIN_PLANNER   = 'LIN'
 OMPL_PIPELINE = 'ompl'
 OMPL_PLANNER  = 'RRTConnectkConfigDefault'
-LIN_SCALING   = 0.5   # fraction of the Cartesian limits (pilz_cartesian_limits.yaml)
+LIN_SCALING   = 0.5   # fraction of the Cartesian velocity limit (pilz_cartesian_limits.yaml)
+# LIN acceleration is scaled separately and much lower. Pilz rejects the whole
+# plan if ANY joint exceeds its acceleration limit, and near the board a brisk
+# Cartesian ramp needs more than 2 rad/s^2 from the elbow — at 0.5 nearly every
+# 50 mm descent was refused and handed to OMPL, which is exactly the motion that
+# must stay straight.
+LIN_ACC_SCALING = 0.1
 OMPL_SCALING  = 0.3   # fraction of the joint limits (joint_limits.yaml)
 PLANNING_GROUP = 'arm_group'
 EEF_LINK = 'joint6_flange'
@@ -96,7 +102,7 @@ class ArmController(Node):
         self._orientation = _EEF_ORIENTATION_DOWN if mode == 'down' else _EEF_ORIENTATION
         self.get_logger().info(f'end-effector orientation: {mode}')
 
-        self._lin_params = self._make_params(LIN_PIPELINE, LIN_PLANNER, LIN_SCALING)
+        self._lin_params = self._make_params(LIN_PIPELINE, LIN_PLANNER, LIN_SCALING, LIN_ACC_SCALING)
         self._ompl_params = self._make_params(OMPL_PIPELINE, OMPL_PLANNER, OMPL_SCALING)
         if self._lin_params is None:
             self.get_logger().warn(
@@ -196,7 +202,8 @@ class ArmController(Node):
         pose.pose.orientation.w = round(q[3], 6)
         return pose
 
-    def _make_params(self, pipeline: str, planner: str, scaling: float):
+    def _make_params(self, pipeline: str, planner: str, scaling: float,
+                     acc_scaling: float = None):
         """Build PlanRequestParameters for one planner, or None if that fails.
 
         Humble's PlanRequestParameters takes only the MoveItPy instance (it loads
@@ -208,7 +215,7 @@ class ArmController(Node):
             p.planning_pipeline = pipeline
             p.planner_id = planner
             p.max_velocity_scaling_factor = scaling
-            p.max_acceleration_scaling_factor = scaling
+            p.max_acceleration_scaling_factor = scaling if acc_scaling is None else acc_scaling
             return p
         except Exception as e:
             self.get_logger().warn(f'pipeline {pipeline!r} unavailable: {e}')
@@ -266,12 +273,41 @@ class ArmController(Node):
         goal_handle.publish_feedback(feedback)
 
         # Humble's signature: execute(group_name, robot_trajectory, blocking=True).
-        self._moveit.execute(PLANNING_GROUP, plan_result.trajectory, blocking=True)
+        status = self._moveit.execute(PLANNING_GROUP, plan_result.trajectory, blocking=True)
+
+        # A planned trajectory can still be refused or aborted by the controller
+        # (start-state tolerance, driver not running). Do not report that as a move.
+        if not self._executed(status):
+            self.planner_stats['failed'] += 1
+            self.get_logger().error(
+                f'Execution failed for ({x:.3f}, {y:.3f}, {z:.3f}): {self._status_text(status)}')
+            result.success = False
+            result.message = f'Execution failed ({self._status_text(status)})'
+            goal_handle.abort()
+            return result
 
         result.success = True
         result.message = f'OK ({planner})'
         goal_handle.succeed()
         return result
+
+    @staticmethod
+    def _status_text(status) -> str:
+        return str(getattr(status, 'status', status))
+
+    @classmethod
+    def _executed(cls, status) -> bool:
+        """True unless MoveIt positively reports a failed execution."""
+        if status is None:          # older bindings return nothing
+            return True
+        if isinstance(status, bool):
+            return status
+        text = cls._status_text(status).upper()
+        if 'SUCCEEDED' in text:
+            return True
+        if any(w in text for w in ('ABORTED', 'FAILED', 'TIMED_OUT', 'PREEMPTED', 'UNKNOWN')):
+            return False
+        return bool(status)
 
 
 def main():

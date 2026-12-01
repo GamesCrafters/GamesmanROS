@@ -27,7 +27,7 @@ class CLITests(unittest.TestCase):
             self.assertAlmostEqual(rows[1]['normalized'][0], 0.0)
             self.assertAlmostEqual(rows[1]['normalized'][1], (1 - 100 / 107) / 2)
             self.assertTrue(all(row['status'] == 'usable' for row in rows))
-            self.assertAlmostEqual(rows[2]['robot_m'][0], ((106.5 / 107) * 200 - 125) / 1000)
+            self.assertAlmostEqual(rows[2]['robot_m'][0], ((106.5 / 107) * 200 - 75) / 1000)
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exc:
                 main(['1dchess', 'test', '--input', str(path), '--indices', '-1'])
             self.assertEqual(exc.exception.code, 2)

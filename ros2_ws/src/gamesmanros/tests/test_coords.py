@@ -15,27 +15,28 @@ from gamesmanros.coords import CoordinateError, CoordConverter
 
 
 class CoordTests(TestCase):
-    def test_square_board_corners_match_legacy_ros2_mapping(self):
+    def test_square_board_corners_match_thesis_layout(self):
+        # EECS-2025-128: board centred on the arm, near edge 100 mm from the base.
         conv = CoordConverter()
         self.assertEqual(
             conv.normalized_to_meters([0.0, 0.0], 135.0),
-            (-0.125, 0.250, 0.135),
+            (-0.075, 0.250, 0.135),
         )
         x, y, z = conv.normalized_to_meters([1.0, 1.0], 135.0)
-        self.assertAlmostEqual(x, 0.025)
+        self.assertAlmostEqual(x, 0.075)
         self.assertAlmostEqual(y, 0.100)
         self.assertAlmostEqual(z, 0.135)
         x, y, z = conv.normalized_to_meters([0.0, 1.0], 135.0)
-        self.assertAlmostEqual(x, -0.125)
+        self.assertAlmostEqual(x, -0.075)
         self.assertAlmostEqual(y, 0.100)
         x, y, z = conv.normalized_to_meters([1.0, 0.0], 135.0)
-        self.assertAlmostEqual(x, 0.025)
+        self.assertAlmostEqual(x, 0.075)
         self.assertAlmostEqual(y, 0.250)
 
     def test_rectangular_board_scales_axes_independently(self):
         conv = CoordConverter(board_width_mm=200.0, board_height_mm=50.0)
         x, y, _ = conv.normalized_to_meters([1.0, 0.0], 135.0)
-        self.assertAlmostEqual(x, (200.0 - 125.0) / 1000.0)
+        self.assertAlmostEqual(x, (200.0 - 75.0) / 1000.0)
         self.assertAlmostEqual(y, (50.0 + 100.0) / 1000.0)
 
     def test_orientation_without_y_flip(self):

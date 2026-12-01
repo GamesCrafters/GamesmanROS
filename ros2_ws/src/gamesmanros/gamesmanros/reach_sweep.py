@@ -33,6 +33,7 @@ from rclpy.action import ActionClient
 
 from gamesmanros_interfaces.action import MoveArm
 from .centers import GeometryError, get_centers
+from .calibration import BOARD_WIDTH_MM, ORIGIN_X_MM, ORIGIN_Y_MM
 from .coords import CoordConverter, CoordinateError
 from .calibration import PICKUP_Z_MM, LIFT_Z_MM
 
@@ -44,6 +45,10 @@ class ReachSweep(Node):
         self.declare_parameter('variant', 'regular')
         self.declare_parameter('mode', 'cells')
         self.declare_parameter('settle', 0.0)
+        # Try a board placement before committing it to calibration.py.
+        self.declare_parameter('board_mm', BOARD_WIDTH_MM)   # side of the square the game is fitted into
+        self.declare_parameter('origin_x_mm', ORIGIN_X_MM)
+        self.declare_parameter('origin_y_mm', ORIGIN_Y_MM)
 
         self.game = self.get_parameter('game').value
         self.variant = self.get_parameter('variant').value
@@ -80,7 +85,11 @@ class ReachSweep(Node):
             self.get_logger().error('/move_arm not available — is arm_controller running?')
             return 1
 
-        conv = CoordConverter()
+        conv = CoordConverter(
+            board_width_mm=float(self.get_parameter('board_mm').value),
+            board_height_mm=float(self.get_parameter('board_mm').value),
+            origin_x_mm=float(self.get_parameter('origin_x_mm').value),
+            origin_y_mm=float(self.get_parameter('origin_y_mm').value))
         print(f'\nReachability sweep — {self.game}/{self.variant}, {len(centers)} cells, mode={self.mode}\n')
 
         if self.mode == 'pairs':

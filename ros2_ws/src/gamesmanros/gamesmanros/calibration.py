@@ -26,7 +26,14 @@ BOARD_HEIGHT_MM = 150.0
 #   x = (u' * width)  - origin_x
 #   y = (v' * height) + origin_y
 # where u'/v' are optionally flipped from normalized UWAPI coordinates.
-ORIGIN_X_MM = BOARD_WIDTH_MM / 2.0 + 50.0  # 125 mm
+#
+# Source of truth: EECS-2025-128 (section 3.3, 3.5 and the RobotControl listing
+# in the appendix). The 150 mm board is centred on the arm (x_offset = board/2)
+# and its near edge is 100 mm from the base centre (y_offset = 100), the inner
+# limit of the arm's usable 100-280 mm range. The jig's base cutout fixes this
+# physically. Nothing here is per-game: every UWAPI board is fitted into the
+# same square by centers.py.
+ORIGIN_X_MM = BOARD_WIDTH_MM / 2.0  # 75 mm: board centred on the arm
 ORIGIN_Y_MM = 100.0
 
 FLIP_X = False
@@ -35,7 +42,7 @@ FLIP_Y = True  # SVG y grows down; robot y grows away from the base
 PICKUP_Z_MM = 135.0
 LIFT_Z_MM = 185.0
 
-# Shared off-board storage, to the robot's left of a 150×150 mm board.
+# Shared off-board storage, 85 mm beyond the board's -x edge (not from the thesis).
 CAPTURE_XY_MM = WorkspacePoint(-160.0, 175.0)
 
 # Sequential Type1 supply slots, stacked along the same off-board edge.

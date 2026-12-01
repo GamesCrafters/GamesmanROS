@@ -72,7 +72,9 @@ class MycobotTopics(Node):
 
     def _publish_angles(self):
         angles = self._mc.get_angles()
-        if not angles or len(angles) < 6:
+        # pymycobot returns -1 / None / a short list on a failed read; skip the
+        # sample rather than crash the only node that talks to the arm.
+        if not isinstance(angles, (list, tuple)) or len(angles) < 6:
             return
         msg = MycobotAngles()
         (msg.joint_1, msg.joint_2, msg.joint_3,
