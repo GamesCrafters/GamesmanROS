@@ -31,9 +31,15 @@ class JointStateBridge(Node):
         self._msg = JointState()
         self._msg.name = JOINT_NAMES
         self._msg.position = [0.0] * 6
+        self._have_angles = False
+
+        # The driver polls the arm at only ~4 Hz and goes quiet while it is busy
+        # (e.g. during a gripper command). MoveIt rejects a start state older
+        # than 1 s, so republish the last known angles at 10 Hz. Nothing is
+        # published until the first real reading arrives.
+        self.create_timer(0.1, self._republish)
 
     def _cb(self, msg: MycobotAngles):
-        self._msg.header.stamp = self.get_clock().now().to_msg()
         self._msg.position = [
             math.radians(msg.joint_1),
             math.radians(msg.joint_2),
@@ -42,6 +48,13 @@ class JointStateBridge(Node):
             math.radians(msg.joint_5),
             math.radians(msg.joint_6),
         ]
+        self._have_angles = True
+        self._republish()
+
+    def _republish(self):
+        if not self._have_angles:
+            return
+        self._msg.header.stamp = self.get_clock().now().to_msg()
         self._pub.publish(self._msg)
 
 
